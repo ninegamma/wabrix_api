@@ -38,6 +38,24 @@ typedef struct wabrix_header_stack {
     uint8_t header_count;
 } wabrix_header_stack_t;
 
+typedef struct wabrix_pdu_metadata_cache {
+    uint16_t valid_mask;
+    uint8_t payload[16];
+} wabrix_pdu_metadata_cache_t;
+
+/* Transitional layout for timer/timestamp accessors; overlaps the cache view. */
+typedef struct wabrix_pdu_metadata_legacy {
+    uint8_t flags;
+    uint8_t timer_kind;
+    uint8_t rx_timestamp[8];
+    uint8_t timestamp[8];
+} wabrix_pdu_metadata_legacy_t;
+
+typedef union wabrix_pdu_metadata {
+    wabrix_pdu_metadata_cache_t cache;
+    wabrix_pdu_metadata_legacy_t legacy;
+} wabrix_pdu_metadata_t;
+
 typedef struct wabrix_wpdu {
     wabrix_header_stack_t header_stack;
     uint64_t desc_addr;
@@ -46,10 +64,7 @@ typedef struct wabrix_wpdu {
     uint32_t umem_group_id;
     uint8_t frame_size_log2;
     uint8_t worker_id;
-    uint8_t flags;
-    uint8_t timer_kind;
-    uint64_t rx_timestamp;
-    uint64_t timestamp;
+    wabrix_pdu_metadata_t metadata;
 } wabrix_wpdu_t;
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -78,6 +93,15 @@ WABRIX_STATIC_ASSERT(header_stack_offsets, offsetof(wabrix_header_stack_t, offse
 WABRIX_STATIC_ASSERT(header_stack_kinds, offsetof(wabrix_header_stack_t, kinds) == 10);
 WABRIX_STATIC_ASSERT(header_stack_count, offsetof(wabrix_header_stack_t, header_count) == 15);
 
+WABRIX_STATIC_ASSERT(metadata_cache_size, sizeof(wabrix_pdu_metadata_cache_t) == 18);
+WABRIX_STATIC_ASSERT(metadata_cache_valid_mask, offsetof(wabrix_pdu_metadata_cache_t, valid_mask) == 0);
+WABRIX_STATIC_ASSERT(metadata_cache_payload, offsetof(wabrix_pdu_metadata_cache_t, payload) == 2);
+WABRIX_STATIC_ASSERT(metadata_legacy_size, sizeof(wabrix_pdu_metadata_legacy_t) == 18);
+WABRIX_STATIC_ASSERT(metadata_legacy_timer_kind, offsetof(wabrix_pdu_metadata_legacy_t, timer_kind) == 1);
+WABRIX_STATIC_ASSERT(metadata_legacy_rx_timestamp, offsetof(wabrix_pdu_metadata_legacy_t, rx_timestamp) == 2);
+WABRIX_STATIC_ASSERT(metadata_legacy_timestamp, offsetof(wabrix_pdu_metadata_legacy_t, timestamp) == 10);
+WABRIX_STATIC_ASSERT(metadata_size, sizeof(wabrix_pdu_metadata_t) == 18);
+
 WABRIX_STATIC_ASSERT(wpdu_size, sizeof(wabrix_wpdu_t) == 56);
 WABRIX_STATIC_ASSERT(wpdu_header_stack, offsetof(wabrix_wpdu_t, header_stack) == 0);
 WABRIX_STATIC_ASSERT(wpdu_desc_addr, offsetof(wabrix_wpdu_t, desc_addr) == 16);
@@ -86,10 +110,7 @@ WABRIX_STATIC_ASSERT(wpdu_desc_options, offsetof(wabrix_wpdu_t, desc_options) ==
 WABRIX_STATIC_ASSERT(wpdu_umem_group_id, offsetof(wabrix_wpdu_t, umem_group_id) == 32);
 WABRIX_STATIC_ASSERT(wpdu_frame_size_log2, offsetof(wabrix_wpdu_t, frame_size_log2) == 36);
 WABRIX_STATIC_ASSERT(wpdu_worker_id, offsetof(wabrix_wpdu_t, worker_id) == 37);
-WABRIX_STATIC_ASSERT(wpdu_flags, offsetof(wabrix_wpdu_t, flags) == 38);
-WABRIX_STATIC_ASSERT(wpdu_timer_kind, offsetof(wabrix_wpdu_t, timer_kind) == 39);
-WABRIX_STATIC_ASSERT(wpdu_rx_timestamp, offsetof(wabrix_wpdu_t, rx_timestamp) == 40);
-WABRIX_STATIC_ASSERT(wpdu_timestamp, offsetof(wabrix_wpdu_t, timestamp) == 48);
+WABRIX_STATIC_ASSERT(wpdu_metadata, offsetof(wabrix_wpdu_t, metadata) == 38);
 
 WABRIX_STATIC_ASSERT(pdu_size, sizeof(wabrix_pdu_t) == 64);
 WABRIX_STATIC_ASSERT(pdu_alignment, _Alignof(wabrix_pdu_t) == 64);

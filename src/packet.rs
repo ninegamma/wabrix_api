@@ -1,6 +1,6 @@
 use crate::headers::hstack::HeaderStack;
 use crate::headers::HeaderKind;
-use crate::shared_memory::SharedPdu;
+use crate::shared_memory::{MetadataFieldBinding, SharedPdu};
 use core::slice;
 use network_types::arp::ArpHdr;
 use network_types::eth::EthHdr;
@@ -99,13 +99,13 @@ impl<'a> Packet<'a> {
     /// Returns the host-provided timestamp associated with this packet.
     #[inline(always)]
     pub fn timestamp(&self) -> u64 {
-        self.pdu.timestamp
+        self.pdu.timestamp()
     }
 
     /// Associates a host-provided timestamp with this packet.
     #[inline(always)]
     pub fn set_timestamp(&mut self, timestamp: u64) {
-        self.pdu.timestamp = timestamp;
+        self.pdu.set_timestamp(timestamp);
     }
 
     /// Returns the hardware RX timestamp supplied by XDP metadata, or zero
@@ -113,6 +113,54 @@ impl<'a> Packet<'a> {
     #[inline(always)]
     pub fn rx_timestamp(&self) -> u64 {
         self.pdu.rx_timestamp()
+    }
+
+    /// Reads a declared `u8` metadata field when its validity bit is set.
+    #[inline(always)]
+    pub fn metadata_u8(&self, binding: MetadataFieldBinding) -> Option<u8> {
+        self.pdu.w.metadata_cache().get_u8(binding)
+    }
+
+    /// Reads a declared little-endian `u16` metadata field when valid.
+    #[inline(always)]
+    pub fn metadata_u16(&self, binding: MetadataFieldBinding) -> Option<u16> {
+        self.pdu.w.metadata_cache().get_u16(binding)
+    }
+
+    /// Reads a declared little-endian `u32` metadata field when valid.
+    #[inline(always)]
+    pub fn metadata_u32(&self, binding: MetadataFieldBinding) -> Option<u32> {
+        self.pdu.w.metadata_cache().get_u32(binding)
+    }
+
+    /// Reads a declared little-endian `u64` metadata field when valid.
+    #[inline(always)]
+    pub fn metadata_u64(&self, binding: MetadataFieldBinding) -> Option<u64> {
+        self.pdu.w.metadata_cache().get_u64(binding)
+    }
+
+    /// Writes a declared `u8` metadata field and marks its validity bit.
+    #[inline(always)]
+    pub fn set_metadata_u8(&mut self, binding: MetadataFieldBinding, value: u8) -> bool {
+        self.pdu.w.metadata_cache_mut().set_u8(binding, value)
+    }
+
+    /// Writes a declared little-endian `u16` metadata field and marks it valid.
+    #[inline(always)]
+    pub fn set_metadata_u16(&mut self, binding: MetadataFieldBinding, value: u16) -> bool {
+        self.pdu.w.metadata_cache_mut().set_u16(binding, value)
+    }
+
+    /// Writes a declared little-endian `u32` metadata field and marks it valid.
+    #[inline(always)]
+    pub fn set_metadata_u32(&mut self, binding: MetadataFieldBinding, value: u32) -> bool {
+        self.pdu.w.metadata_cache_mut().set_u32(binding, value)
+    }
+
+    /// Writes a declared little-endian `u64` metadata field and marks it valid.
+    #[inline(always)]
+    pub fn set_metadata_u64(&mut self, binding: MetadataFieldBinding, value: u64) -> bool {
+        self.pdu.w.metadata_cache_mut().set_u64(binding, value)
     }
 
     #[inline(always)]

@@ -15,18 +15,25 @@ pub mod timers;
 // Declaring the implementation file, but keeping it hidden from the outside world.
 mod wpdu_impl;
 
-pub use shared_memory::{BatchMetadata, SharedMailbox, MAX_BATCH_SIZE};
+pub use shared_memory::{
+    BatchMetadata, MetadataFieldBinding, SharedMailbox, MAX_BATCH_SIZE,
+};
 pub use shared_state::SharedState;
 pub use timers::EngineTimerPlan;
 
 #[cfg(feature = "host")]
-pub use shared_memory::{HeaderStack, SharedPdu, PduCore};
+pub use shared_memory::{HeaderStack, PduCore, PduMetadata, PduMetadataCache, SharedPdu};
 
 
-/// Timer frame kinds stored in the reserved WPdu padding byte.
+/// Timer frame kinds stored in the legacy PduCore metadata view.
 pub const TIMER_KIND_NONE: u8 = 0;
 pub const TIMER_KIND_TIMEOUT: u8 = 1;
 pub const TIMER_KIND_SYN: u8 = 2;
+
+/// Canonical metadata key for the hardware RX timestamp.
+pub const RX_TIMESTAMP_METADATA_KEY: &str = "rx-timestamp";
+/// Wasm startup-data key carrying the RX timestamp's cache binding.
+pub const RX_TIMESTAMP_METADATA_BINDING_KEY: &str = "wabrix.metadata.rx-timestamp";
 
 
 pub const MAX_HISTOGRAM_BUCKETS: usize = 101;
