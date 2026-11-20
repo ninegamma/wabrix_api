@@ -164,6 +164,16 @@ def main() -> int:
     rust_header_count = read_rust_constant(rust_memory, "MAX_HEADERS")
     check_equal("maximum header count", c_header_count, rust_header_count)
 
+    c_metadata_payload_size = read_numeric_define(
+        c_source, "WABRIX_METADATA_CACHE_PAYLOAD_SIZE"
+    )
+    rust_metadata_payload_size = read_rust_constant(
+        rust_memory, "METADATA_CACHE_PAYLOAD_SIZE"
+    )
+    check_equal(
+        "metadata cache payload size", c_metadata_payload_size, rust_metadata_payload_size
+    )
+
     c_kinds = read_c_header_kinds(c_source)
     rust_kinds = read_rust_header_kinds(rust_headers)
     variant_names = {
@@ -203,10 +213,7 @@ def main() -> int:
         "metadata_cache_size": "size_of:PduMetadataCache",
         "metadata_cache_valid_mask": "offset:PduMetadataCache.valid_mask",
         "metadata_cache_payload": "offset:PduMetadataCache.payload",
-        "metadata_legacy_size": "size_of:LegacyPduMetadata",
-        "metadata_legacy_timer_kind": "offset:LegacyPduMetadata.timer_kind",
-        "metadata_legacy_rx_timestamp": "offset:LegacyPduMetadata.rx_timestamp",
-        "metadata_legacy_timestamp": "offset:LegacyPduMetadata.timestamp",
+        "metadata_cache_offset": "offset:PduMetadata.cache",
         "metadata_size": "size_of:PduMetadata",
         "wpdu_size": "size_of:PduCore",
         "wpdu_header_stack": "offset:PduCore.header_stack",
@@ -216,6 +223,7 @@ def main() -> int:
         "wpdu_umem_group_id": "offset:PduCore.umem_group_id",
         "wpdu_frame_size_log2": "offset:PduCore.frame_size_log2",
         "wpdu_worker_id": "offset:PduCore.worker_id",
+        "wpdu_timer_kind": "offset:PduCore.timer_kind",
         "wpdu_metadata": "offset:PduCore.metadata",
         "pdu_size": "size_of:SharedPdu",
         "pdu_alignment": "align_of:SharedPdu",

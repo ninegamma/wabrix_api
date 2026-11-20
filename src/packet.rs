@@ -96,25 +96,6 @@ impl<'a> Packet<'a> {
         self.pdu.timer_kind()
     }
 
-    /// Returns the host-provided timestamp associated with this packet.
-    #[inline(always)]
-    pub fn timestamp(&self) -> u64 {
-        self.pdu.timestamp()
-    }
-
-    /// Associates a host-provided timestamp with this packet.
-    #[inline(always)]
-    pub fn set_timestamp(&mut self, timestamp: u64) {
-        self.pdu.set_timestamp(timestamp);
-    }
-
-    /// Returns the hardware RX timestamp supplied by XDP metadata, or zero
-    /// when the driver did not provide one.
-    #[inline(always)]
-    pub fn rx_timestamp(&self) -> u64 {
-        self.pdu.rx_timestamp()
-    }
-
     /// Reads a declared `u8` metadata field when its validity bit is set.
     #[inline(always)]
     pub fn metadata_u8(&self, binding: MetadataFieldBinding) -> Option<u8> {

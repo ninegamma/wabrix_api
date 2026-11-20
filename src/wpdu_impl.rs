@@ -22,6 +22,8 @@ impl PduCore {
         frame_size_log2: u8,
         worker_id: u8,
     ) -> PduCore {
+        let umem_group_id =
+            u8::try_from(umem_group_id).expect("UMEM group ID must fit in PduCore's u8 field");
         PduCore {
             header_stack: HeaderStack::new(),
             desc_addr,
@@ -45,6 +47,7 @@ impl Default for PduCore {
             umem_group_id: 0,
             frame_size_log2: 11, // 2^11 = 2048 (common default frame size)
             worker_id: 0,
+            timer_kind: 0,
             metadata: PduMetadata::default(),
         }
     }
@@ -76,7 +79,7 @@ impl PduCore {
 
     #[inline]
     pub fn umem_group_id(&self) -> u32 {
-        self.umem_group_id
+        u32::from(self.umem_group_id)
     }
 
     /// Returns the UMEM-local index of the frame containing `desc_addr`.
@@ -91,44 +94,35 @@ impl PduCore {
     }
 
     /// Returns the generic metadata cache view of this packet descriptor.
-    /// Cache payload bytes overlap legacy timestamp fields; read a field only
-    /// through the binding assigned to its key.
+    /// Read configured fields through the binding assigned to each key.
     #[inline(always)]
     pub fn metadata_cache(&self) -> &PduMetadataCache {
-        // SAFETY: A valid PduCore has initialized metadata bytes, and
-        // PduMetadataCache accepts every possible byte representation.
-        unsafe { &self.metadata.cache }
+        &self.metadata.cache
     }
 
     /// Returns the mutable generic metadata cache view of this packet descriptor.
-    /// Cache bytes overlap legacy timestamp and timer fields; writes can replace
-    /// those values if the configured binding uses the same bytes.
     #[inline(always)]
     pub fn metadata_cache_mut(&mut self) -> &mut PduMetadataCache {
-        // SAFETY: A valid PduCore has initialized metadata bytes, the mutable
-        // borrow gives exclusive access, and all cache bit patterns are valid.
-        unsafe { &mut self.metadata.cache }
+        &mut self.metadata.cache
     }
 
     /// Clears the metadata bytes before populating configured cache fields.
-    /// This also discards legacy timestamps and timer classification.
+    /// Timer classification is stored separately and is preserved.
     #[inline(always)]
     pub fn clear_metadata_cache(&mut self) {
-        self.metadata = PduMetadata {
-            cache: PduMetadataCache::default(),
-        };
+        self.metadata = PduMetadata::default();
     }
 
-    /// Returns the host/plugin timer classification from the legacy metadata view.
+    /// Returns the host/plugin timer classification.
     #[inline(always)]
     pub fn timer_kind(&self) -> u8 {
-        self.metadata.legacy_timer_kind()
+        self.timer_kind
     }
 
-    /// Sets the host/plugin timer classification in the legacy metadata view.
+    /// Sets the host/plugin timer classification.
     #[inline(always)]
     pub fn set_timer_kind(&mut self, kind: u8) {
-        self.metadata.set_legacy_timer_kind(kind);
+        self.timer_kind = kind;
     }
 
     #[inline]
@@ -197,31 +191,6 @@ impl PduCore {
         } else {
             HeaderKind::Null
         }
-    }
-
-    /// Returns the host-provided timestamp associated with this packet.
-    #[inline(always)]
-    pub fn timestamp(&self) -> u64 {
-        self.metadata.legacy_timestamp()
-    }
-
-    /// Associates a host-provided timestamp with this packet.
-    #[inline(always)]
-    pub fn set_timestamp(&mut self, timestamp: u64) {
-        self.metadata.set_legacy_timestamp(timestamp);
-    }
-
-    /// Returns the hardware RX timestamp supplied by XDP metadata, or zero
-    /// when the driver did not provide one.
-    #[inline(always)]
-    pub fn rx_timestamp(&self) -> u64 {
-        self.metadata.legacy_rx_timestamp()
-    }
-
-    /// Stores the hardware RX timestamp supplied by XDP metadata.
-    #[inline(always)]
-    pub fn set_rx_timestamp(&mut self, timestamp: u64) {
-        self.metadata.set_legacy_rx_timestamp(timestamp);
     }
 
     /// Assumes an Ethernet frame and parses up to L4

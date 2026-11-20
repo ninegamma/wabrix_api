@@ -17,6 +17,7 @@ mod wpdu_impl;
 
 pub use shared_memory::{
     BatchMetadata, MetadataFieldBinding, SharedMailbox, MAX_BATCH_SIZE,
+    METADATA_CACHE_PAYLOAD_SIZE,
 };
 pub use shared_state::SharedState;
 pub use timers::EngineTimerPlan;
@@ -25,12 +26,13 @@ pub use timers::EngineTimerPlan;
 pub use shared_memory::{HeaderStack, PduCore, PduMetadata, PduMetadataCache, SharedPdu};
 
 
-/// Timer frame kinds stored in the legacy PduCore metadata view.
+/// Timer frame kinds stored in the dedicated PduCore timer-kind field.
 pub const TIMER_KIND_NONE: u8 = 0;
 pub const TIMER_KIND_TIMEOUT: u8 = 1;
 pub const TIMER_KIND_SYN: u8 = 2;
 
-/// Canonical metadata key for the hardware RX timestamp.
+/// Canonical metadata key for the RX timestamp: hardware time when available,
+/// otherwise the TSC time captured by the RX path.
 pub const RX_TIMESTAMP_METADATA_KEY: &str = "rx-timestamp";
 /// Wasm startup-data key carrying the RX timestamp's cache binding.
 pub const RX_TIMESTAMP_METADATA_BINDING_KEY: &str = "wabrix.metadata.rx-timestamp";
