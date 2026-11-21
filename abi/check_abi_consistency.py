@@ -174,6 +174,18 @@ def main() -> int:
         "metadata cache payload size", c_metadata_payload_size, rust_metadata_payload_size
     )
 
+    c_metadata_payload_offset = read_numeric_define(
+        c_source, "WABRIX_METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE"
+    )
+    rust_metadata_payload_offset = read_rust_constant(
+        rust_memory, "METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE"
+    )
+    check_equal(
+        "metadata cache payload offset in PduCore",
+        c_metadata_payload_offset,
+        rust_metadata_payload_offset,
+    )
+
     c_kinds = read_c_header_kinds(c_source)
     rust_kinds = read_rust_header_kinds(rust_headers)
     variant_names = {
@@ -205,6 +217,14 @@ def main() -> int:
 
     c_assertions = read_c_layout_assertions(c_source)
     rust_assertions, rust_expressions = read_rust_layout_assertions(rust_memory)
+    c_asserted_payload_offset = c_assertions.get("metadata_payload_in_pdu_core")
+    if c_asserted_payload_offset is None:
+        raise ConsistencyError("missing C layout assertion metadata_payload_in_pdu_core")
+    check_equal(
+        "metadata cache payload C layout offset",
+        c_asserted_payload_offset,
+        rust_metadata_payload_offset,
+    )
     paired_layouts = {
         "header_stack_size": "size_of:HeaderStack",
         "header_stack_offsets": "offset:HeaderStack.offsets",
@@ -213,8 +233,6 @@ def main() -> int:
         "metadata_cache_size": "size_of:PduMetadataCache",
         "metadata_cache_valid_mask": "offset:PduMetadataCache.valid_mask",
         "metadata_cache_payload": "offset:PduMetadataCache.payload",
-        "metadata_cache_offset": "offset:PduMetadata.cache",
-        "metadata_size": "size_of:PduMetadata",
         "wpdu_size": "size_of:PduCore",
         "wpdu_header_stack": "offset:PduCore.header_stack",
         "wpdu_desc_addr": "offset:PduCore.desc_addr",

@@ -1,7 +1,7 @@
 //! Guest-local behavior for the shared-memory packet layouts.
 
 
-use crate::shared_memory::{HeaderStack, PduCore, PduMetadata, PduMetadataCache, SharedPdu};
+use crate::shared_memory::{HeaderStack, PduCore, PduMetadataCache, SharedPdu};
 use core::ptr;
 use zerocopy::FromBytes;
 use network_types::arp::ArpHdr;
@@ -14,6 +14,9 @@ use crate::headers::{EndOffset, Header, HeaderKind, ETH_HDR_SIZE};
 // Adjust imports as needed
 
 impl PduCore {
+    // Keep construction inline across the SDK boundary to avoid per-packet
+    // calls and copies through a temporary host descriptor.
+    #[inline]
     pub fn new(
         desc_addr: u64,
         desc_len: u32,
@@ -38,6 +41,8 @@ impl PduCore {
 }
 
 impl Default for PduCore {
+    // `new` uses this initializer; both must be available for cross-crate inlining.
+    #[inline]
     fn default() -> Self {
         PduCore {
             header_stack: HeaderStack::new(),
@@ -48,7 +53,7 @@ impl Default for PduCore {
             frame_size_log2: 11, // 2^11 = 2048 (common default frame size)
             worker_id: 0,
             timer_kind: 0,
-            metadata: PduMetadata::default(),
+            metadata: PduMetadataCache::default(),
         }
     }
 }
@@ -97,20 +102,20 @@ impl PduCore {
     /// Read configured fields through the binding assigned to each key.
     #[inline(always)]
     pub fn metadata_cache(&self) -> &PduMetadataCache {
-        &self.metadata.cache
+        &self.metadata
     }
 
     /// Returns the mutable generic metadata cache view of this packet descriptor.
     #[inline(always)]
     pub fn metadata_cache_mut(&mut self) -> &mut PduMetadataCache {
-        &mut self.metadata.cache
+        &mut self.metadata
     }
 
     /// Clears the metadata bytes before populating configured cache fields.
     /// Timer classification is stored separately and is preserved.
     #[inline(always)]
     pub fn clear_metadata_cache(&mut self) {
-        self.metadata = PduMetadata::default();
+        self.metadata = PduMetadataCache::default();
     }
 
     /// Returns the host/plugin timer classification.
@@ -235,9 +240,13 @@ impl PduCore {
     /// Returns the number of headers parsed
     #[inline]
     pub fn parse_fast(&mut self, umem_addr: usize) -> usize {
-        self.header_stack.clear();
+        // Publish only the final count on each path, avoiding the initial clear
+        // and intermediate Ethernet count stores when parsing IP or ARP.
+        // Every early exit below also sets the count, so reparsing a shorter
+        // packet cannot expose stale headers from the preceding parse.
         let l = self.data_len();
         if l < ETH_HDR_SIZE as u32 {
+            self.header_stack.hc = 0;
             return 0;
         }
 
@@ -246,12 +255,12 @@ impl PduCore {
 
         self.header_stack.kinds[0] = HeaderKind::Eth;
         self.header_stack.offsets[0] = hr;
-        self.header_stack.hc = 1;
 
         let eth_ptr = self.data_address(umem_addr, 0);
         // SAFETY: The packet-length check above ensures `EthHdr::LEN` bytes are accessible.
         let eth_bytes = unsafe { core::slice::from_raw_parts(eth_ptr, EthHdr::LEN) };
         let Ok(eth) = EthHdr::ref_from_bytes(eth_bytes) else {
+            self.header_stack.hc = 1;
             return 0;
         };
         let etype = u16::from_be_bytes(eth.ether_type);
@@ -260,6 +269,7 @@ impl PduCore {
             0x0800 => {
                 // IPv4
                 if l < 14 + 20 {
+                    self.header_stack.hc = 1;
                     return 1;
                 } // Minimum IPv4 header size
 
@@ -270,6 +280,7 @@ impl PduCore {
                 // SAFETY: `l >= 14 + Ipv4Hdr::LEN` was checked above.
                 let ip_bytes = unsafe { core::slice::from_raw_parts(ip_ptr, Ipv4Hdr::LEN) };
                 let Ok(ip) = Ipv4Hdr::ref_from_bytes(ip_bytes) else {
+                    self.header_stack.hc = 1;
                     return 1;
                 };
                 let (l4_proto, ip_len) = (ip.proto, ip.offset() as u16);
@@ -304,6 +315,7 @@ impl PduCore {
             0x86DD => {
                 // IPv6
                 if l < 14 + 40 {
+                    self.header_stack.hc = 1;
                     return 1;
                 } // IPv6 header is fixed 40 bytes
 
@@ -350,6 +362,7 @@ impl PduCore {
             }
             _ => {
                 // Unknown EtherType or truncated ARP - just MAC header
+                self.header_stack.hc = 1;
             }
         }
         self.header_stack.count()
@@ -797,3 +810,174 @@ impl SharedPdu {
 }
 */
 const _: () = assert!(size_of::<SharedPdu>() == 64);
+
+#[cfg(test)]
+mod tests {
+    use super::{HeaderKind, PduCore};
+
+    fn fixture(ether_type: u16, headroom: u16) -> ([u8; 4096], PduCore) {
+        let mut umem = [0u8; 4096];
+        // Use the second frame so a UMEM-relative descriptor address cannot be
+        // mistaken for a frame-relative header offset. Odd headroom is valid.
+        let address = 2048 + usize::from(headroom);
+        umem[address + 12..address + 14].copy_from_slice(&ether_type.to_be_bytes());
+        let mut pdu = PduCore::new(address as u64, 0, 0, 0, 11, 0);
+        pdu.header_stack.kinds.fill(HeaderKind::Icmpv6);
+        pdu.header_stack.offsets.fill(0xface);
+        pdu.header_stack.hc = 5;
+        (umem, pdu)
+    }
+
+    fn check_parse(pdu: &mut PduCore, umem: &[u8], expected: &[(HeaderKind, u16)]) {
+        let old_kinds = pdu.header_stack.kinds;
+        let old_offsets = pdu.header_stack.offsets;
+        assert_eq!(pdu.parse_fast(umem.as_ptr() as usize), expected.len());
+        let stack = &pdu.header_stack;
+        assert_eq!(stack.count(), expected.len());
+        for (index, &(kind, offset)) in expected.iter().enumerate() {
+            assert_eq!(stack.kinds[index], kind);
+            assert_eq!(stack.offsets[index], offset);
+        }
+        let fingerprint = expected
+            .iter()
+            .enumerate()
+            .fold(0, |value, (index, &(kind, _))| {
+                value | ((kind as u32) << (index * 4))
+            });
+        assert_eq!(stack.fingerprint(), fingerprint);
+        assert_eq!(stack.kinds[expected.len()..], old_kinds[expected.len()..]);
+        assert_eq!(
+            stack.offsets[expected.len()..],
+            old_offsets[expected.len()..]
+        );
+    }
+
+    #[test]
+    fn parse_fast_reparses_every_ipv4_truncation_with_options_and_headroom() {
+        use HeaderKind::{Eth, Icmpv4, Ip, Null, Tcp, Udp};
+
+        for (protocol, transport, size) in [
+            (1, Icmpv4, 8),
+            (6, Tcp, 20),
+            (17, Udp, 8),
+            (58, Null, 0),
+            (132, Null, 0),
+        ] {
+            // IHL values below five retain the existing fast-parser behavior;
+            // this optimization does not introduce new packet validation.
+            for ihl in [0u8, 4, 5, 6, 15] {
+                for hr in [0, 1, 128, 1900] {
+                    let (mut umem, mut pdu) = fixture(0x0800, hr);
+                    let address = pdu.desc_addr as usize;
+                    umem[address + 14] = 0x40 | ihl;
+                    umem[address + 23] = protocol;
+                    let l4_offset = 14 + u16::from(ihl) * 4;
+                    let headers = [(Eth, hr), (Ip, hr + 14), (transport, hr + l4_offset)];
+                    // Repeatedly shorten a previously parsed packet: an early
+                    // return must not leave the preceding larger header count.
+                    for len in (0..=100).rev() {
+                        pdu.desc_len = len;
+                        let count = if len < 14 {
+                            0
+                        } else if len < 34 {
+                            1
+                        } else if transport != Null && len >= u32::from(l4_offset) + size {
+                            3
+                        } else {
+                            2
+                        };
+                        check_parse(&mut pdu, &umem, &headers[..count]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn parse_fast_reparses_every_ipv6_truncation_and_stops_at_extensions() {
+        use HeaderKind::{Eth, Icmpv6, Ipv6, Null, Tcp, Udp};
+
+        for (protocol, transport, size) in [
+            (6, Tcp, 20),
+            (17, Udp, 8),
+            (58, Icmpv6, 8),
+            (1, Null, 0),
+            (0, Null, 0),
+            (43, Null, 0),
+            (44, Null, 0),
+            (132, Null, 0),
+        ] {
+            for hr in [0, 1, 128, 1900] {
+                let (mut umem, mut pdu) = fixture(0x86dd, hr);
+                umem[pdu.desc_addr as usize + 20] = protocol;
+                let headers = [(Eth, hr), (Ipv6, hr + 14), (transport, hr + 54)];
+                for len in (0..=100).rev() {
+                    pdu.desc_len = len;
+                    let count = if len < 14 {
+                        0
+                    } else if len < 54 {
+                        1
+                    } else if transport != Null && len >= 54 + size {
+                        3
+                    } else {
+                        2
+                    };
+                    check_parse(&mut pdu, &umem, &headers[..count]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn parse_fast_preserves_arp_and_unsupported_ethertype_behavior() {
+        use HeaderKind::{ArpIpv4, Eth};
+
+        for ether_type in [0x0806, 0x8100, 0x88a8, 0x88b5, 0xffff] {
+            for hr in [0, 1, 128, 1900] {
+                let (umem, mut pdu) = fixture(ether_type, hr);
+                let headers = [(Eth, hr), (ArpIpv4, hr + 14)];
+                for len in (0..=64).rev() {
+                    pdu.desc_len = len;
+                    let count = if len < 14 {
+                        0
+                    } else if ether_type == 0x0806 && len >= 42 {
+                        2
+                    } else {
+                        1
+                    };
+                    check_parse(&mut pdu, &umem, &headers[..count]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn parse_fast_classifies_only_the_supported_transport_protocols() {
+        use HeaderKind::{Eth, Icmpv4, Icmpv6, Ip, Ipv6, Null, Tcp, Udp};
+
+        for protocol in 0..=u8::MAX {
+            for (ether_type, network, protocol_offset, l4_offset) in
+                [(0x0800, Ip, 23, 34), (0x86dd, Ipv6, 20, 54)]
+            {
+                let (mut umem, mut pdu) = fixture(ether_type, 128);
+                let address = pdu.desc_addr as usize;
+                umem[address + 14] = if network == Ip { 0x45 } else { 0x60 };
+                umem[address + protocol_offset] = protocol;
+                pdu.desc_len = 100;
+                let kind = match (network, protocol) {
+                    (_, 6) => Tcp,
+                    (_, 17) => Udp,
+                    (Ip, 1) => Icmpv4,
+                    (Ipv6, 58) => Icmpv6,
+                    _ => Null,
+                };
+                let headers = [(Eth, 128), (network, 142), (kind, 128 + l4_offset)];
+                check_parse(
+                    &mut pdu,
+                    &umem,
+                    &headers[..if kind == Null { 2 } else { 3 }],
+                );
+            }
+        }
+    }
+}
