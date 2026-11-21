@@ -1,7 +1,9 @@
 //! Guest-local behavior for the shared-memory packet layouts.
 
 
-use crate::shared_memory::{HeaderStack, PduCore, PduMetadataCache, SharedPdu};
+use crate::shared_memory::{
+    HeaderStack, PduCore, GenericMetadata, PduPackedMetadata, SharedPdu,
+};
 use core::ptr;
 use zerocopy::FromBytes;
 use network_types::arp::ArpHdr;
@@ -27,14 +29,15 @@ impl PduCore {
     ) -> PduCore {
         let umem_group_id =
             u8::try_from(umem_group_id).expect("UMEM group ID must fit in PduCore's u8 field");
+        let packed_metadata = u32::from(umem_group_id)
+            | (u32::from(frame_size_log2) << 8)
+            | (u32::from(worker_id) << 16);
         PduCore {
             header_stack: HeaderStack::new(),
             desc_addr,
             desc_len,
             desc_options,
-            umem_group_id,
-            frame_size_log2,
-            worker_id,
+            packed_metadata,
             ..Default::default()
         }
     }
@@ -49,11 +52,8 @@ impl Default for PduCore {
             desc_addr: 0,
             desc_len: 0,
             desc_options: 0,
-            umem_group_id: 0,
-            frame_size_log2: 11, // 2^11 = 2048 (common default frame size)
-            worker_id: 0,
-            timer_kind: 0,
-            metadata: PduMetadataCache::default(),
+            packed_metadata: 11u32 << 8, // 2^11 = 2048 (common default frame size)
+            metadata: GenericMetadata::default(),
         }
     }
 }
@@ -62,18 +62,18 @@ impl PduCore {
     /// Helper: Get the frame size in bytes
     #[inline(always)]
     pub(crate) fn frame_size(&self) -> usize {
-        1usize << self.frame_size_log2
+        1usize << self.frame_size_log2()
     }
 
     /// Calculates the byte offset of the frame's start relative to the UMEM base.
     /// Returns a byte count (e.g., 0, 2048, 4096), NOT an array index.
     #[inline(always)]
     pub fn local_frame_offset(&self) -> usize {
-        (self.desc_addr & !((1u64 << self.frame_size_log2) - 1)) as usize
+        (self.desc_addr & !((1u64 << self.frame_size_log2()) - 1)) as usize
     }
     #[inline(always)]
     fn local_frame_idx(&self) -> u32 {
-        (self.local_frame_offset() >> self.frame_size_log2) as u32
+        (self.local_frame_offset() >> self.frame_size_log2()) as u32
     }
 
     /// Accessors for logic compatibility
@@ -82,9 +82,58 @@ impl PduCore {
         self.desc_len
     }
 
-    #[inline]
+    /// Reads all four values from the packed metadata word in one access.
+    #[inline(always)]
+    pub fn get_packed_metadata(&self) -> PduPackedMetadata {
+        let packed = self.packed_metadata;
+        PduPackedMetadata {
+            umem_group_id: packed as u8,
+            frame_size_log2: (packed >> 8) as u8,
+            worker_id: (packed >> 16) as u8,
+            timer_kind: (packed >> 24) as u8,
+        }
+    }
+
+    /// Updates the selected packed values with one read and one write.
+    /// `None` preserves the current byte; `Some(0)` explicitly clears it.
+    #[inline(always)]
+    pub fn set_packed_metadata(
+        &mut self,
+        umem_group_id: Option<u8>,
+        frame_size_log2: Option<u8>,
+        worker_id: Option<u8>,
+        timer_kind: Option<u8>,
+    ) {
+        let current = self.packed_metadata;
+        let umem_group_id = umem_group_id.unwrap_or(current as u8);
+        let frame_size_log2 = frame_size_log2.unwrap_or((current >> 8) as u8);
+        let worker_id = worker_id.unwrap_or((current >> 16) as u8);
+        let timer_kind = timer_kind.unwrap_or((current >> 24) as u8);
+        self.packed_metadata = u32::from(umem_group_id)
+            | (u32::from(frame_size_log2) << 8)
+            | (u32::from(worker_id) << 16)
+            | (u32::from(timer_kind) << 24);
+    }
+
+    #[inline(always)]
     pub fn umem_group_id(&self) -> u32 {
-        u32::from(self.umem_group_id)
+        self.packed_metadata as u8 as u32
+    }
+
+    #[inline(always)]
+    pub fn set_umem_group_id(&mut self, umem_group_id: u8) {
+        self.packed_metadata = (self.packed_metadata & !0x0000_00ff) | u32::from(umem_group_id);
+    }
+
+    #[inline(always)]
+    pub fn frame_size_log2(&self) -> u8 {
+        (self.packed_metadata >> 8) as u8
+    }
+
+    #[inline(always)]
+    pub fn set_frame_size_log2(&mut self, frame_size_log2: u8) {
+        self.packed_metadata =
+            (self.packed_metadata & !0x0000_ff00) | (u32::from(frame_size_log2) << 8);
     }
 
     /// Returns the UMEM-local index of the frame containing `desc_addr`.
@@ -93,21 +142,27 @@ impl PduCore {
         self.local_frame_idx()
     }
 
-    #[inline]
-    pub fn worker_id(&self) -> u8 {
-        self.worker_id
+    #[inline(always)]
+    pub fn worker_id(&self) -> usize {
+        (self.packed_metadata >> 16) as u8 as usize
+    }
+
+    #[inline(always)]
+    pub fn set_worker_id(&mut self, worker_id: u8) {
+        self.packed_metadata =
+            (self.packed_metadata & !0x00ff_0000) | (u32::from(worker_id) << 16);
     }
 
     /// Returns the generic metadata cache view of this packet descriptor.
     /// Read configured fields through the binding assigned to each key.
     #[inline(always)]
-    pub fn metadata_cache(&self) -> &PduMetadataCache {
+    pub fn metadata_cache(&self) -> &GenericMetadata {
         &self.metadata
     }
 
     /// Returns the mutable generic metadata cache view of this packet descriptor.
     #[inline(always)]
-    pub fn metadata_cache_mut(&mut self) -> &mut PduMetadataCache {
+    pub fn metadata_cache_mut(&mut self) -> &mut GenericMetadata {
         &mut self.metadata
     }
 
@@ -115,19 +170,19 @@ impl PduCore {
     /// Timer classification is stored separately and is preserved.
     #[inline(always)]
     pub fn clear_metadata_cache(&mut self) {
-        self.metadata = PduMetadataCache::default();
+        self.metadata = GenericMetadata::default();
     }
 
     /// Returns the host/plugin timer classification.
     #[inline(always)]
     pub fn timer_kind(&self) -> u8 {
-        self.timer_kind
+        (self.packed_metadata >> 24) as u8
     }
 
     /// Sets the host/plugin timer classification.
     #[inline(always)]
     pub fn set_timer_kind(&mut self, kind: u8) {
-        self.timer_kind = kind;
+        self.packed_metadata = (self.packed_metadata & 0x00ff_ffff) | (u32::from(kind) << 24);
     }
 
     #[inline]

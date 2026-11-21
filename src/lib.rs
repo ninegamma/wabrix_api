@@ -19,13 +19,14 @@ pub use shared_memory::{
     BatchMetadata, MetadataBinding, MetadataFieldBinding, MetadataOffset, MetadataOffsetU16,
     MetadataOffsetU32, MetadataOffsetU64, MetadataOffsetU8, MetadataU16Binding,
     MetadataU32Binding, MetadataU64Binding, MetadataU8Binding, SharedMailbox, ValidityBit,
-    MAX_BATCH_SIZE, METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE, METADATA_CACHE_PAYLOAD_SIZE,
+    PduPackedMetadata, MAX_BATCH_SIZE, METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE,
+    METADATA_CACHE_PAYLOAD_SIZE,
 };
 pub use shared_state::SharedState;
 pub use timers::EngineTimerPlan;
 
 #[cfg(feature = "host")]
-pub use shared_memory::{HeaderStack, PduCore, PduMetadataCache, SharedPdu};
+pub use shared_memory::{HeaderStack, PduCore, GenericMetadata, SharedPdu};
 
 
 /// Timer frame kinds stored in the dedicated PduCore timer-kind field.

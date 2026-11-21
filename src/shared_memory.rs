@@ -203,14 +203,14 @@ pub struct HeaderStack {
 /// little-endian encoding.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PduMetadataCache {
+pub struct GenericMetadata {
     /// One validity bit per configured metadata field.
     pub valid_mask: u16,
     /// Packed field values laid out according to the pipeline configuration.
     pub payload: [u8; METADATA_CACHE_PAYLOAD_SIZE],
 }
 
-impl PduMetadataCache {
+impl GenericMetadata {
     /// Returns the metadata payload bytes.
     #[inline(always)]
     pub fn payload_bytes(&self) -> &[u8; METADATA_CACHE_PAYLOAD_SIZE] {
@@ -357,16 +357,24 @@ pub struct PduCore {
     pub desc_len: u32,
     /// AF_XDP descriptor options.
     pub desc_options: u32,
+    /// Packed field: [timer_kind (8) | worker_id (8) | frame_size_log2 (8) | umem_group_id (8)].
+    /// Handled as a structured u32 for performance reasons, see also PduPackedMetadata
+    pub packed_metadata: u32,
+    /// Generic metadata cache.
+    pub metadata: GenericMetadata,
+}
+
+/// Decoded view of the four bytes stored in [`PduCore::packed_metadata`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PduPackedMetadata {
     /// UMEM group containing the frame described by `desc_addr`.
-    pub(crate) umem_group_id: u8,
+    pub umem_group_id: u8,
     /// Base-2 logarithm of the frame size.
     pub frame_size_log2: u8,
     /// Worker that owns this frame.
-    pub(crate) worker_id: u8,
-    /// Host/plugin timer classification, independent of the metadata cache.
-    pub(crate) timer_kind: u8,
-    /// Generic metadata cache.
-    pub metadata: PduMetadataCache,
+    pub worker_id: u8,
+    /// Host/plugin timer classification.
+    pub timer_kind: u8,
 }
 
 /// A 64-byte mailbox descriptor slot.
@@ -392,7 +400,7 @@ pub type SharedMailbox = BatchMetadata;
 
 const _: () = assert!(core::mem::size_of::<HeaderStack>() == 16);
 const _: () = assert!(core::mem::size_of::<ValidityBit>() == 1);
-const _: () = assert!(core::mem::size_of::<PduMetadataCache>() == 20);
+const _: () = assert!(core::mem::size_of::<GenericMetadata>() == 20);
 const _: () = assert!(core::mem::size_of::<PduCore>() == 56);
 const _: () = assert!(core::mem::size_of::<SharedPdu>() == 64);
 const _: () = assert!(core::mem::align_of::<SharedPdu>() == 64);
@@ -410,17 +418,14 @@ const _: () = {
     assert!(core::mem::offset_of!(PduCore, desc_addr) == 16);
     assert!(core::mem::offset_of!(PduCore, desc_len) == 24);
     assert!(core::mem::offset_of!(PduCore, desc_options) == 28);
-    assert!(core::mem::offset_of!(PduCore, umem_group_id) == 32);
-    assert!(core::mem::offset_of!(PduCore, frame_size_log2) == 33);
-    assert!(core::mem::offset_of!(PduCore, worker_id) == 34);
-    assert!(core::mem::offset_of!(PduCore, timer_kind) == 35);
+    assert!(core::mem::offset_of!(PduCore, packed_metadata) == 32);
     assert!(core::mem::offset_of!(PduCore, metadata) == 36);
-    assert!(core::mem::offset_of!(PduMetadataCache, valid_mask) == 0);
-    assert!(core::mem::offset_of!(PduMetadataCache, payload) == 2);
+    assert!(core::mem::offset_of!(GenericMetadata, valid_mask) == 0);
+    assert!(core::mem::offset_of!(GenericMetadata, payload) == 2);
     assert!(
         METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE
             == core::mem::offset_of!(PduCore, metadata)
-                + core::mem::offset_of!(PduMetadataCache, payload)
+                + core::mem::offset_of!(GenericMetadata, payload)
     );
     assert!((METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE + 2) % 8 == 0);
     assert!((METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE + 10) % 8 == 0);
