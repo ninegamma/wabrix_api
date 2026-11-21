@@ -34,6 +34,7 @@ fn main() {
         "abi/layout_check.c",
         "abi/wabrix_shared_memory.h",
         "src/headers/mod.rs",
+        "src/metadata.rs",
         "src/shared_memory.rs",
     ] {
         println!("cargo:rerun-if-changed={}", root.join(path).display());

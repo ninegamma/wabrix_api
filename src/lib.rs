@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub mod headers;
 pub mod helpers;
 pub mod mailbox_api;
+pub mod metadata;
 pub mod packet;
 mod shared_memory;
 pub mod shared_state;
@@ -15,19 +16,20 @@ pub mod timers;
 // Declaring the implementation file, but keeping it hidden from the outside world.
 mod wpdu_impl;
 
-pub use shared_memory::{
-    BatchMetadata, MetadataBinding, MetadataFieldBinding, MetadataOffset, MetadataOffsetU16,
-    MetadataOffsetU32, MetadataOffsetU64, MetadataOffsetU8, MetadataU16Binding,
-    MetadataU32Binding, MetadataU64Binding, MetadataU8Binding, SharedMailbox, ValidityBit,
-    PduPackedMetadata, MAX_BATCH_SIZE, METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE,
+pub use metadata::{
+    MetadataBinding, MetadataFieldBinding, MetadataOffset, MetadataOffsetU16, MetadataOffsetU32,
+    MetadataOffsetU64, MetadataOffsetU8, MetadataU16Binding, MetadataU32Binding,
+    MetadataU64Binding, MetadataU8Binding, METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE,
     METADATA_CACHE_PAYLOAD_SIZE,
+};
+pub use shared_memory::{
+    BatchMetadata, PduPackedMetadata, SharedMailbox, MAX_BATCH_SIZE, SHARED_MEMORY_ABI_VERSION,
 };
 pub use shared_state::SharedState;
 pub use timers::EngineTimerPlan;
 
 #[cfg(feature = "host")]
-pub use shared_memory::{HeaderStack, PduCore, GenericMetadata, SharedPdu};
-
+pub use shared_memory::{HeaderStack, PduCore, SharedPdu};
 
 /// Timer frame kinds stored in the dedicated PduCore timer-kind field.
 pub const TIMER_KIND_NONE: u8 = 0;
@@ -39,7 +41,6 @@ pub const TIMER_KIND_SYN: u8 = 2;
 pub const RX_TIMESTAMP_METADATA_KEY: &str = "rx-timestamp";
 /// Wasm startup-data key carrying the RX timestamp's cache binding.
 pub const RX_TIMESTAMP_METADATA_BINDING_KEY: &str = "wabrix.metadata.rx-timestamp";
-
 
 pub const MAX_HISTOGRAM_BUCKETS: usize = 101;
 

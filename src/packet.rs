@@ -1,8 +1,9 @@
 use crate::headers::hstack::HeaderStack;
 use crate::headers::HeaderKind;
-use crate::shared_memory::{
-    MetadataU16Binding, MetadataU32Binding, MetadataU64Binding, MetadataU8Binding, SharedPdu,
+use crate::metadata::{
+    MetadataU16Binding, MetadataU32Binding, MetadataU64Binding, MetadataU8Binding,
 };
+use crate::shared_memory::SharedPdu;
 use core::slice;
 use network_types::arp::ArpHdr;
 use network_types::eth::EthHdr;
@@ -98,52 +99,52 @@ impl<'a> Packet<'a> {
         self.pdu.timer_kind()
     }
 
-    /// Reads a declared `u8` metadata field when its validity bit is set.
+    /// Reads a declared `u8` metadata field.
     #[inline(always)]
-    pub fn metadata_u8(&self, binding: MetadataU8Binding) -> Option<u8> {
-        self.pdu.w.metadata_cache().get_u8(binding)
+    pub fn metadata_u8(&self, binding: MetadataU8Binding) -> u8 {
+        self.pdu.w.get_metadata_u8(binding)
     }
 
-    /// Reads a declared little-endian `u16` metadata field when valid.
+    /// Reads a declared little-endian `u16` metadata field.
     #[inline(always)]
-    pub fn metadata_u16(&self, binding: MetadataU16Binding) -> Option<u16> {
-        self.pdu.w.metadata_cache().get_u16(binding)
+    pub fn metadata_u16(&self, binding: MetadataU16Binding) -> u16 {
+        self.pdu.w.get_metadata_u16(binding)
     }
 
-    /// Reads a declared little-endian `u32` metadata field when valid.
+    /// Reads a declared little-endian `u32` metadata field.
     #[inline(always)]
-    pub fn metadata_u32(&self, binding: MetadataU32Binding) -> Option<u32> {
-        self.pdu.w.metadata_cache().get_u32(binding)
+    pub fn metadata_u32(&self, binding: MetadataU32Binding) -> u32 {
+        self.pdu.w.get_metadata_u32(binding)
     }
 
-    /// Reads a declared little-endian `u64` metadata field when valid.
+    /// Reads a declared little-endian `u64` metadata field.
     #[inline(always)]
-    pub fn metadata_u64(&self, binding: MetadataU64Binding) -> Option<u64> {
-        self.pdu.w.metadata_cache().get_u64(binding)
+    pub fn metadata_u64(&self, binding: MetadataU64Binding) -> u64 {
+        self.pdu.w.get_metadata_u64(binding)
     }
 
-    /// Writes a declared `u8` metadata field and marks its validity bit.
+    /// Writes a declared `u8` metadata field.
     #[inline(always)]
-    pub fn set_metadata_u8(&mut self, binding: MetadataU8Binding, value: u8) -> bool {
-        self.pdu.w.metadata_cache_mut().set_u8(binding, value)
+    pub fn set_metadata_u8(&mut self, binding: MetadataU8Binding, value: u8) {
+        self.pdu.w.set_metadata_u8(binding, value)
     }
 
-    /// Writes a declared little-endian `u16` metadata field and marks it valid.
+    /// Writes a declared little-endian `u16` metadata field.
     #[inline(always)]
-    pub fn set_metadata_u16(&mut self, binding: MetadataU16Binding, value: u16) -> bool {
-        self.pdu.w.metadata_cache_mut().set_u16(binding, value)
+    pub fn set_metadata_u16(&mut self, binding: MetadataU16Binding, value: u16) {
+        self.pdu.w.set_metadata_u16(binding, value)
     }
 
-    /// Writes a declared little-endian `u32` metadata field and marks it valid.
+    /// Writes a declared little-endian `u32` metadata field.
     #[inline(always)]
-    pub fn set_metadata_u32(&mut self, binding: MetadataU32Binding, value: u32) -> bool {
-        self.pdu.w.metadata_cache_mut().set_u32(binding, value)
+    pub fn set_metadata_u32(&mut self, binding: MetadataU32Binding, value: u32) {
+        self.pdu.w.set_metadata_u32(binding, value)
     }
 
-    /// Writes a declared little-endian `u64` metadata field and marks it valid.
+    /// Writes a declared little-endian `u64` metadata field.
     #[inline(always)]
-    pub fn set_metadata_u64(&mut self, binding: MetadataU64Binding, value: u64) -> bool {
-        self.pdu.w.metadata_cache_mut().set_u64(binding, value)
+    pub fn set_metadata_u64(&mut self, binding: MetadataU64Binding, value: u64) {
+        self.pdu.w.set_metadata_u64(binding, value)
     }
 
     #[inline(always)]
@@ -345,12 +346,7 @@ impl<'a> Packet<'a> {
     /// Serializes fully formed MAC, IPv4, and TCP headers into Wasm linear memory.
     /// Returns the total length of the written headers.
     #[inline(always)]
-    pub fn write_tcp_ipv4_headers(
-        &mut self,
-        mac: &EthHdr,
-        ip: &Ipv4Hdr,
-        tcp: &TcpHdr,
-    ) -> u32 {
+    pub fn write_tcp_ipv4_headers(&mut self, mac: &EthHdr, ip: &Ipv4Hdr, tcp: &TcpHdr) -> u32 {
         let mac_len = EthHdr::LEN;
         let ip_len = Ipv4Hdr::LEN;
         let tcp_len = TcpHdr::LEN;
@@ -435,12 +431,7 @@ impl<'a> Packet<'a> {
         total_len
     }
     #[inline(always)]
-    pub fn write_eth_ipv4_tcp_headers(
-        &mut self,
-        mac: &EthHdr,
-        ip: &Ipv4Hdr,
-        tcp: &TcpHdr,
-    ) -> u32 {
+    pub fn write_eth_ipv4_tcp_headers(&mut self, mac: &EthHdr, ip: &Ipv4Hdr, tcp: &TcpHdr) -> u32 {
         let mac_len = EthHdr::LEN;
         let ip_len = Ipv4Hdr::LEN;
         let tcp_len = TcpHdr::LEN;
@@ -476,12 +467,7 @@ impl<'a> Packet<'a> {
     }
 
     #[inline(always)]
-    pub fn write_eth_ipv4_udp_headers(
-        &mut self,
-        mac: &EthHdr,
-        ip: &Ipv4Hdr,
-        udp: &UdpHdr,
-    ) -> u32 {
+    pub fn write_eth_ipv4_udp_headers(&mut self, mac: &EthHdr, ip: &Ipv4Hdr, udp: &UdpHdr) -> u32 {
         let mac_len = EthHdr::LEN;
         let ip_len = Ipv4Hdr::LEN;
         let udp_len = core::mem::size_of::<UdpHdr>();

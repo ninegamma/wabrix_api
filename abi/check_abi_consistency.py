@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 C_HEADER = ROOT / "abi" / "wabrix_shared_memory.h"
 RUST_MEMORY = ROOT / "src" / "shared_memory.rs"
+RUST_METADATA = ROOT / "src" / "metadata.rs"
 RUST_HEADERS = ROOT / "src" / "headers" / "mod.rs"
 
 
@@ -154,7 +155,12 @@ def check_equal(label: str, c_value: int, rust_value: int) -> None:
 def main() -> int:
     c_source = C_HEADER.read_text(encoding="utf-8")
     rust_memory = RUST_MEMORY.read_text(encoding="utf-8")
+    rust_metadata = RUST_METADATA.read_text(encoding="utf-8")
     rust_headers = RUST_HEADERS.read_text(encoding="utf-8")
+
+    c_abi_version = read_numeric_define(c_source, "WABRIX_SHARED_MEMORY_ABI_VERSION")
+    rust_abi_version = read_rust_constant(rust_memory, "SHARED_MEMORY_ABI_VERSION")
+    check_equal("shared-memory ABI version", c_abi_version, rust_abi_version)
 
     c_batch_size = read_numeric_define(c_source, "WABRIX_MAX_BATCH_SIZE")
     rust_batch_size = read_rust_constant(rust_memory, "MAX_BATCH_SIZE")
@@ -168,7 +174,7 @@ def main() -> int:
         c_source, "WABRIX_METADATA_CACHE_PAYLOAD_SIZE"
     )
     rust_metadata_payload_size = read_rust_constant(
-        rust_memory, "METADATA_CACHE_PAYLOAD_SIZE"
+        rust_metadata, "METADATA_CACHE_PAYLOAD_SIZE"
     )
     check_equal(
         "metadata cache payload size", c_metadata_payload_size, rust_metadata_payload_size
@@ -178,7 +184,7 @@ def main() -> int:
         c_source, "WABRIX_METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE"
     )
     rust_metadata_payload_offset = read_rust_constant(
-        rust_memory, "METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE"
+        rust_metadata, "METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE"
     )
     check_equal(
         "metadata cache payload offset in PduCore",
@@ -217,22 +223,27 @@ def main() -> int:
 
     c_assertions = read_c_layout_assertions(c_source)
     rust_assertions, rust_expressions = read_rust_layout_assertions(rust_memory)
-    c_asserted_payload_offset = c_assertions.get("metadata_payload_in_pdu_core")
-    if c_asserted_payload_offset is None:
-        raise ConsistencyError("missing C layout assertion metadata_payload_in_pdu_core")
+    c_asserted_payload_size = c_assertions.get("metadata_payload_size")
+    if c_asserted_payload_size is None:
+        raise ConsistencyError("missing C layout assertion metadata_payload_size")
     check_equal(
-        "metadata cache payload C layout offset",
+        "metadata payload C layout size",
+        c_asserted_payload_size,
+        c_metadata_payload_size,
+    )
+    c_asserted_payload_offset = c_assertions.get("wpdu_metadata")
+    if c_asserted_payload_offset is None:
+        raise ConsistencyError("missing C layout assertion wpdu_metadata")
+    check_equal(
+        "metadata payload C layout offset",
         c_asserted_payload_offset,
-        rust_metadata_payload_offset,
+        c_metadata_payload_offset,
     )
     paired_layouts = {
         "header_stack_size": "size_of:HeaderStack",
         "header_stack_offsets": "offset:HeaderStack.offsets",
         "header_stack_kinds": "offset:HeaderStack.kinds",
         "header_stack_count": "offset:HeaderStack.hc",
-        "metadata_cache_size": "size_of:GenericMetadata",
-        "metadata_cache_valid_mask": "offset:GenericMetadata.valid_mask",
-        "metadata_cache_payload": "offset:GenericMetadata.payload",
         "wpdu_size": "size_of:PduCore",
         "wpdu_header_stack": "offset:PduCore.header_stack",
         "wpdu_desc_addr": "offset:PduCore.desc_addr",
@@ -280,7 +291,7 @@ def main() -> int:
         raise ConsistencyError("Rust mailbox layout assertions changed unexpectedly")
 
     print(
-        "C and Rust ABI literals match: batch/header counts, header kinds, "
+        "C and Rust ABI literals match: ABI version, batch/header counts, header kinds, "
         "field offsets, and mailbox sizes."
     )
     return 0

@@ -2,7 +2,7 @@
 #define WABRIX_SHARED_MEMORY_H
 
 /*
- * Wabrix shared Wasm mailbox ABI, version 2.
+ * Wabrix shared Wasm mailbox ABI, version 3.
  *
  * These structures describe bytes in Wasm linear memory. They are not WIT
  * component-model records and must not be passed through the canonical ABI.
@@ -12,11 +12,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define WABRIX_SHARED_MEMORY_ABI_VERSION 2
+#define WABRIX_SHARED_MEMORY_ABI_VERSION 3
 #define WABRIX_MAX_BATCH_SIZE 768
 #define WABRIX_MAX_HEADERS 5
-#define WABRIX_METADATA_CACHE_PAYLOAD_SIZE 18
-#define WABRIX_METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE 38
+#define WABRIX_METADATA_CACHE_PAYLOAD_SIZE 20
+#define WABRIX_METADATA_CACHE_PAYLOAD_OFFSET_IN_PDU_CORE 36
 
 enum wabrix_header_kind {
     WABRIX_HEADER_NULL = 0,
@@ -40,18 +40,13 @@ typedef struct wabrix_header_stack {
     uint8_t header_count;
 } wabrix_header_stack_t;
 
-typedef struct wabrix_pdu_metadata_cache {
-    uint16_t valid_mask;
-    uint8_t payload[WABRIX_METADATA_CACHE_PAYLOAD_SIZE];
-} wabrix_pdu_metadata_cache_t;
-
 typedef struct wabrix_wpdu {
     wabrix_header_stack_t header_stack;
     uint64_t desc_addr;
     uint32_t desc_len;
     uint32_t desc_options;
     uint32_t packed_metadata; /* group[7:0], frame_size_log2[15:8], worker[23:16], timer[31:24] */
-    wabrix_pdu_metadata_cache_t metadata;
+    uint8_t metadata[WABRIX_METADATA_CACHE_PAYLOAD_SIZE];
 } wabrix_wpdu_t;
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -80,10 +75,6 @@ WABRIX_STATIC_ASSERT(header_stack_offsets, offsetof(wabrix_header_stack_t, offse
 WABRIX_STATIC_ASSERT(header_stack_kinds, offsetof(wabrix_header_stack_t, kinds) == 10);
 WABRIX_STATIC_ASSERT(header_stack_count, offsetof(wabrix_header_stack_t, header_count) == 15);
 
-WABRIX_STATIC_ASSERT(metadata_cache_size, sizeof(wabrix_pdu_metadata_cache_t) == 20);
-WABRIX_STATIC_ASSERT(metadata_cache_valid_mask, offsetof(wabrix_pdu_metadata_cache_t, valid_mask) == 0);
-WABRIX_STATIC_ASSERT(metadata_cache_payload, offsetof(wabrix_pdu_metadata_cache_t, payload) == 2);
-
 WABRIX_STATIC_ASSERT(wpdu_size, sizeof(wabrix_wpdu_t) == 56);
 WABRIX_STATIC_ASSERT(wpdu_header_stack, offsetof(wabrix_wpdu_t, header_stack) == 0);
 WABRIX_STATIC_ASSERT(wpdu_desc_addr, offsetof(wabrix_wpdu_t, desc_addr) == 16);
@@ -91,7 +82,7 @@ WABRIX_STATIC_ASSERT(wpdu_desc_len, offsetof(wabrix_wpdu_t, desc_len) == 24);
 WABRIX_STATIC_ASSERT(wpdu_desc_options, offsetof(wabrix_wpdu_t, desc_options) == 28);
 WABRIX_STATIC_ASSERT(wpdu_packed_metadata, offsetof(wabrix_wpdu_t, packed_metadata) == 32);
 WABRIX_STATIC_ASSERT(wpdu_metadata, offsetof(wabrix_wpdu_t, metadata) == 36);
-WABRIX_STATIC_ASSERT(metadata_payload_in_pdu_core, offsetof(wabrix_wpdu_t, metadata) + offsetof(wabrix_pdu_metadata_cache_t, payload) == 38);
+WABRIX_STATIC_ASSERT(metadata_payload_size, sizeof(((wabrix_wpdu_t *)0)->metadata) == 20);
 
 WABRIX_STATIC_ASSERT(pdu_size, sizeof(wabrix_pdu_t) == 64);
 WABRIX_STATIC_ASSERT(pdu_alignment, _Alignof(wabrix_pdu_t) == 64);

@@ -1,9 +1,11 @@
 //! Guest-local behavior for the shared-memory packet layouts.
 
 
-use crate::shared_memory::{
-    HeaderStack, PduCore, GenericMetadata, PduPackedMetadata, SharedPdu,
+use crate::metadata::{
+    MetadataOffset, MetadataU16Binding, MetadataU32Binding, MetadataU64Binding, MetadataU8Binding,
+    METADATA_CACHE_PAYLOAD_SIZE,
 };
+use crate::shared_memory::{HeaderStack, PduCore, PduPackedMetadata, SharedPdu};
 use core::ptr;
 use zerocopy::FromBytes;
 use network_types::arp::ArpHdr;
@@ -53,7 +55,7 @@ impl Default for PduCore {
             desc_len: 0,
             desc_options: 0,
             packed_metadata: 11u32 << 8, // 2^11 = 2048 (common default frame size)
-            metadata: GenericMetadata::default(),
+            metadata: [0; METADATA_CACHE_PAYLOAD_SIZE],
         }
     }
 }
@@ -73,7 +75,7 @@ impl PduCore {
     }
     #[inline(always)]
     fn local_frame_idx(&self) -> u32 {
-        (self.local_frame_offset() >> self.frame_size_log2()) as u32
+        (self.desc_addr >> self.frame_size_log2()) as u32
     }
 
     /// Accessors for logic compatibility
@@ -104,15 +106,20 @@ impl PduCore {
         worker_id: Option<u8>,
         timer_kind: Option<u8>,
     ) {
-        let current = self.packed_metadata;
-        let umem_group_id = umem_group_id.unwrap_or(current as u8);
-        let frame_size_log2 = frame_size_log2.unwrap_or((current >> 8) as u8);
-        let worker_id = worker_id.unwrap_or((current >> 16) as u8);
-        let timer_kind = timer_kind.unwrap_or((current >> 24) as u8);
-        self.packed_metadata = u32::from(umem_group_id)
-            | (u32::from(frame_size_log2) << 8)
-            | (u32::from(worker_id) << 16)
-            | (u32::from(timer_kind) << 24);
+        let mut val = self.packed_metadata;
+        if let Some(v) = umem_group_id {
+            val = (val & !0x0000_00FF) | (v as u32);
+        }
+        if let Some(v) = frame_size_log2 {
+            val = (val & !0x0000_FF00) | ((v as u32) << 8);
+        }
+        if let Some(v) = worker_id {
+            val = (val & !0x00FF_0000) | ((v as u32) << 16);
+        }
+        if let Some(v) = timer_kind {
+            val = (val & !0xFF00_0000) | ((v as u32) << 24);
+        }
+        self.packed_metadata = val;
     }
 
     #[inline(always)]
@@ -153,24 +160,117 @@ impl PduCore {
             (self.packed_metadata & !0x00ff_0000) | (u32::from(worker_id) << 16);
     }
 
-    /// Returns the generic metadata cache view of this packet descriptor.
-    /// Read configured fields through the binding assigned to each key.
     #[inline(always)]
-    pub fn metadata_cache(&self) -> &GenericMetadata {
-        &self.metadata
+    fn metadata_field_ptr<const WIDTH: usize>(
+        &self,
+        offset: MetadataOffset<WIDTH>,
+    ) -> *const u8 {
+        // SAFETY: MetadataOffset is constructed only after validating that this
+        // field's complete byte range fits in the metadata payload.
+        unsafe { self.metadata.as_ptr().add(offset.index()) }
     }
 
-    /// Returns the mutable generic metadata cache view of this packet descriptor.
     #[inline(always)]
-    pub fn metadata_cache_mut(&mut self) -> &mut GenericMetadata {
-        &mut self.metadata
+    fn metadata_field_mut_ptr<const WIDTH: usize>(
+        &mut self,
+        offset: MetadataOffset<WIDTH>,
+    ) -> *mut u8 {
+        // SAFETY: MetadataOffset is constructed only after validating that this
+        // field's complete byte range fits in the metadata payload. The mutable
+        // borrow guarantees exclusive access to the returned bytes.
+        unsafe { self.metadata.as_mut_ptr().add(offset.index()) }
     }
 
-    /// Clears the metadata bytes before populating configured cache fields.
-    /// Timer classification is stored separately and is preserved.
+    /// Reads a declared `u8` metadata field.
     #[inline(always)]
-    pub fn clear_metadata_cache(&mut self) {
-        self.metadata = GenericMetadata::default();
+    pub fn get_metadata_u8(&self, binding: MetadataU8Binding) -> u8 {
+        // SAFETY: The binding guarantees that this byte is in the payload.
+        unsafe { self.metadata_field_ptr(binding.byte_offset).read() }
+    }
+
+    /// Writes a declared `u8` metadata field.
+    #[inline(always)]
+    pub fn set_metadata_u8(&mut self, binding: MetadataU8Binding, value: u8) {
+        // SAFETY: The binding guarantees that this byte is in the payload.
+        unsafe { self.metadata_field_mut_ptr(binding.byte_offset).write(value) }
+    }
+
+    /// Reads a declared little-endian `u16` metadata field.
+    #[inline(always)]
+    pub fn get_metadata_u16(&self, binding: MetadataU16Binding) -> u16 {
+        let ptr = self
+            .metadata_field_ptr(binding.byte_offset)
+            .cast::<u16>();
+        // SAFETY: PduCore is at least 8-byte aligned, and the validated u16
+        // offset aligns this address. The binding also keeps the full value in
+        // bounds; every u16 bit pattern is valid.
+        u16::from_le(unsafe { ptr.read() })
+    }
+
+    /// Writes a declared little-endian `u16` metadata field.
+    #[inline(always)]
+    pub fn set_metadata_u16(&mut self, binding: MetadataU16Binding, value: u16) {
+        let ptr = self
+            .metadata_field_mut_ptr(binding.byte_offset)
+            .cast::<u16>();
+        // SAFETY: PduCore is at least 8-byte aligned, and the validated u16
+        // offset aligns this address. The binding keeps the full value in
+        // bounds, and the mutable borrow is exclusive.
+        unsafe { ptr.write(value.to_le()) }
+    }
+
+    /// Reads a declared little-endian `u32` metadata field.
+    #[inline(always)]
+    pub fn get_metadata_u32(&self, binding: MetadataU32Binding) -> u32 {
+        let ptr = self
+            .metadata_field_ptr(binding.byte_offset)
+            .cast::<u32>();
+        // SAFETY: PduCore is at least 8-byte aligned, and the validated u32
+        // offset aligns this address. The binding also keeps the full value in
+        // bounds; every u32 bit pattern is valid.
+        u32::from_le(unsafe { ptr.read() })
+    }
+
+    /// Writes a declared little-endian `u32` metadata field.
+    #[inline(always)]
+    pub fn set_metadata_u32(&mut self, binding: MetadataU32Binding, value: u32) {
+        let ptr = self
+            .metadata_field_mut_ptr(binding.byte_offset)
+            .cast::<u32>();
+        // SAFETY: PduCore is at least 8-byte aligned, and the validated u32
+        // offset aligns this address. The binding keeps the full value in
+        // bounds, and the mutable borrow is exclusive.
+        unsafe { ptr.write(value.to_le()) }
+    }
+
+    /// Reads a declared little-endian `u64` metadata field.
+    #[inline(always)]
+    pub fn get_metadata_u64(&self, binding: MetadataU64Binding) -> u64 {
+        let ptr = self
+            .metadata_field_ptr(binding.byte_offset)
+            .cast::<u64>();
+        // SAFETY: PduCore is at least 8-byte aligned, and the validated u64
+        // offset aligns this address. The binding also keeps the full value in
+        // bounds; every u64 bit pattern is valid.
+        u64::from_le(unsafe { ptr.read() })
+    }
+
+    /// Writes a declared little-endian `u64` metadata field.
+    #[inline(always)]
+    pub fn set_metadata_u64(&mut self, binding: MetadataU64Binding, value: u64) {
+        let ptr = self
+            .metadata_field_mut_ptr(binding.byte_offset)
+            .cast::<u64>();
+        // SAFETY: PduCore is at least 8-byte aligned, and the validated u64
+        // offset aligns this address. The binding keeps the full value in
+        // bounds, and the mutable borrow is exclusive.
+        unsafe { ptr.write(value.to_le()) }
+    }
+
+    /// Clears the configurable metadata bytes. Packed frame metadata is unchanged.
+    #[inline(always)]
+    pub fn clear_metadata(&mut self) {
+        self.metadata = [0; METADATA_CACHE_PAYLOAD_SIZE];
     }
 
     /// Returns the host/plugin timer classification.

@@ -22,5 +22,10 @@ default = []
 # The special feature flag reserved for the Host application
 host = []
 
+[[bench]]
+name = "metadata_u64"
+harness = false
+required-features = ["host"]
+
 [patch.crates-io]
 network-types = { git = "https://github.com/ninegamma/network-types.git", branch = "zerocopy" }

@@ -134,6 +134,10 @@ Standard Rust ergonomics apply. Heap allocations and `anyhow`-based error handli
 
 * **NEVER** change fundamental structs and interfaces except if explicitly requested. In case you need to do the change, ask for permission with the exact reasoning.
 
+### F. Git Tracking for New Source Files
+
+* Add every newly created source-code file to Git with `git add <path>` as part of the task. Do not stage unrelated changes.
+
 ---
 
 ## 5. Plugin API Quick Reference
