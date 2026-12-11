@@ -137,9 +137,18 @@ world generator-plugin {
     export generator;
 }
 
+/// Host services the guest may request during execution.
+interface engine-control {
+    /// Ask the host to stop this pipeline instance and log its statistics.
+    /// Returns true if the request was accepted (i.e. a stop had not already
+    /// been requested for this plugin instance).
+    request-pipeline-stop: func() -> bool;
+}
+
 /// The World definition for a generic WASM engine plugin
 world engine-plugin {
     export packet-engine;
     import logging;
     import shared-state;
+    import engine-control;
 }

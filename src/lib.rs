@@ -56,6 +56,8 @@ pub enum StandardOpcode {
     FlushState = 0x0002,
     /// Hot updating the configuration
     UpdateConfiguration = 0x0003,
+    /// Payload: Empty. Signals the addressed pipeline instance(s) to stop and log their statistics.
+    StopPipeline = 0x0004,
     // --- Observability & Debugging (0x0010 - 0x001F) ---
     /// Payload: u8 (0=Error, 1=Warn, 2=Info, 3=Debug, 4=Trace)
     SetLogLevel = 0x0010,
@@ -113,6 +115,7 @@ impl From<u32> for PluginOpcode {
             0x0001 => Self::Standard(StandardOpcode::SetOperationalState),
             0x0002 => Self::Standard(StandardOpcode::FlushState),
             0x0003 => Self::Standard(StandardOpcode::UpdateConfiguration),
+            0x0004 => Self::Standard(StandardOpcode::StopPipeline),
             0x0010 => Self::Standard(StandardOpcode::SetLogLevel),
             0x0011 => Self::Standard(StandardOpcode::TriggerMemoryDump),
             0x0021 => Self::Standard(StandardOpcode::UpdateBlocklist),
@@ -153,6 +156,7 @@ mod tests {
         assert_eq!(StandardOpcode::SetOperationalState as u32, 0x0001);
         assert_eq!(StandardOpcode::FlushState as u32, 0x0002);
         assert_eq!(StandardOpcode::UpdateConfiguration as u32, 0x0003);
+        assert_eq!(StandardOpcode::StopPipeline as u32, 0x0004);
         assert_eq!(StandardOpcode::Ping as u32, 0x00FF);
     }
 
@@ -186,6 +190,10 @@ mod tests {
         assert_eq!(
             PluginOpcode::from(3),
             PluginOpcode::Standard(StandardOpcode::UpdateConfiguration)
+        );
+        assert_eq!(
+            PluginOpcode::from(4),
+            PluginOpcode::Standard(StandardOpcode::StopPipeline)
         );
         assert_eq!(
             PluginOpcode::from(255),
